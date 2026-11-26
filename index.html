@@ -1370,10 +1370,11 @@
             const prev20Done = isFirst20Complete();
             const prev40Done = isFirst40Complete();
 
-            // レベルに応じた枚数（1〜5枚）のカードを選出
+            // レベルに応じた枚数（1〜5枚）のカードを選出（重複・かぶりなし）
             const rewardedCards = [];
             for (let i = 0; i < info.rewardCount; i++) {
-                const card = drawCardForLevel(level);
+                const excludeIds = rewardedCards.map(c => c.id);
+                const card = drawCardForLevel(level, excludeIds);
                 if (card) {
                     rewardedCards.push(card);
                     if (!gameState.ownedCards.includes(card.id)) {
@@ -1454,13 +1455,38 @@
             document.getElementById('clear-screen').classList.remove('hidden');
         }
 
-        // レベルと図鑑開放状況に応じた1枚抽選ロジック
-        function drawCardForLevel(level) {
+        // レベルと図鑑開放状況に応じた1枚抽選ロジック（未所持優先・同報酬内かぶりなし）
+        function drawCardForLevel(level, excludeIds = []) {
             const info = LEVELS_INFO.find(l => l.level === level) || LEVELS_INFO[0];
             const globalLimit = getGlobalCardLimit(); // 20 -> 40 -> 60
             const effectiveLimit = Math.min(globalLimit, info.maxPool);
 
+            // 現在開放されているカードプール（解放前のカードは絶対に出現しない）
             const availablePool = POKEMON_CARDS.slice(0, effectiveLimit);
+
+            // 1. 所持済みカードおよび今回すでに選ばれたカードを除外（未所持カードのみ）
+            const unownedInPool = availablePool.filter(
+                c => !gameState.ownedCards.includes(c.id) && !excludeIds.includes(c.id)
+            );
+            if (unownedInPool.length > 0) {
+                return pickWeightedCard(unownedInPool, level);
+            }
+
+            // 2. レベル固有の上限内のカードをすべて所持している場合でも、
+            //    全体の解放枠（20枚 / 40枚 / 60枚）内に未所持カードがあればそちらからかぶらずに選出
+            const unownedInGlobal = POKEMON_CARDS.slice(0, globalLimit).filter(
+                c => !gameState.ownedCards.includes(c.id) && !excludeIds.includes(c.id)
+            );
+            if (unownedInGlobal.length > 0) {
+                return pickWeightedCard(unownedInGlobal, level);
+            }
+
+            // 3. 解放済みカードが全て揃っている場合のみ、同じクリア報酬内ではかぶらないように選出
+            const distinctInPool = availablePool.filter(c => !excludeIds.includes(c.id));
+            if (distinctInPool.length > 0) {
+                return pickWeightedCard(distinctInPool, level);
+            }
+
             return pickWeightedCard(availablePool, level);
         }
 
